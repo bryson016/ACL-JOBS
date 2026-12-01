@@ -221,7 +221,38 @@ router.post(['/register', '/register.php'], async (req, res) => {
       201
     );
   } catch (err) {
-    console.error('Register failed:', err.message);
+    // Structured diagnostic logging (server-side only, no secrets exposed)
+    console.error('Register failed:', {
+      message: err.message,
+      code: err.code,
+      meta: err.meta ? JSON.stringify(err.meta) : undefined,
+      client: req.headers['user-agent'] ? 'mobile' : 'unknown',
+    });
+
+    // Prisma unique constraint violations (P2002)
+    if (err.code === 'P2002') {
+      const field = err.meta?.target?.includes('email') ? 'email' : 'username';
+      return sendError(
+        res,
+        field === 'email'
+          ? 'An account with this email already exists.'
+          : 'This username is already taken.',
+        409
+      );
+    }
+
+    // Prisma connection errors
+    if (
+      /P1001|P1002|P1017|Can't reach database server|ECONNREFUSED|ETIMEDOUT|ENOTFOUND/i.test(
+        err.message || ''
+      )
+    ) {
+      return res.status(503).json({
+        success: false,
+        message: 'Database temporarily unavailable. Please try again shortly.',
+      });
+    }
+
     return sendError(
       res,
       'An error occurred during registration. Please try again.',

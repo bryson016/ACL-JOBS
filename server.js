@@ -36,7 +36,7 @@ const app = express();
  */
 const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch((err) => {
-    const msg = (err && err.message) || 'Internal server error';
+const msg = (err && String(err)) || 'Internal server error';
     const isDbDown =
       /Can't reach database server|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|PrismaClientInitializationError|P1001|P1002|P1017/i.test(
         msg
@@ -51,7 +51,7 @@ const asyncHandler = (fn) => (req, res, next) => {
     console.error('[Route error]', msg);
     res
       .status(err.status || 500)
-      .json({ success: false, message: err.message || 'Internal server error' });
+.json({ success: false, message: String(err) || 'Internal server error' });
   });
 };
 
@@ -146,7 +146,7 @@ async function start() {
   const ok = await testConnection();
   if (!ok) {
     console.warn(
-      "⚠  Could not reach MySQL at DATABASE_URL. The server is still starting — requests that touch the DB will return a friendly 'Database temporarily unavailable' response until MySQL is reachable."
+      "⚠  Could not reach PostgreSQL at DATABASE_URL. The server is still starting — requests that touch the DB will return a friendly 'Database temporarily unavailable' response until PostgreSQL is reachable."
     );
     console.warn(
       '   Current DATABASE_URL: ' +
