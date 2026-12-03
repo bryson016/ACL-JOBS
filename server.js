@@ -148,11 +148,7 @@ async function start() {
   const ok = await testConnection();
   if (!ok) {
     console.warn(
-      "⚠  Could not reach PostgreSQL at DATABASE_URL. The server is still starting — requests that touch the DB will return a friendly 'Database temporarily unavailable' response until PostgreSQL is reachable."
-    );
-    console.warn(
-      '   Current DATABASE_URL: ' +
-        (process.env.DATABASE_URL || '(not set)')
+      "⚠  Could not reach PostgreSQL. The server is still starting — requests that touch the DB will return a friendly 'Database temporarily unavailable' response until PostgreSQL is reachable."
     );
   } else {
     console.log('✅ Database connection OK.');

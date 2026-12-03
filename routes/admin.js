@@ -328,7 +328,7 @@ router.get('/notifications', async (req, res) => {
     const [total, rows] = await Promise.all([
       prisma.notifications.count(),
       prisma.notifications.findMany({
-        include: { user: { select: { id: true, username: true, email: true } } },
+        include: { recipient: { select: { id: true, username: true, email: true } } },
         orderBy: { created_at: 'desc' },
         take: limit,
         skip: offset,
@@ -337,7 +337,7 @@ router.get('/notifications', async (req, res) => {
     const notifications = rows.map((n) => ({
       id: Number(n.id),
       user_id: Number(n.user_id),
-      recipient: n.user?.email || n.user?.username || null,
+      recipient: n.recipient?.email || n.recipient?.username || null,
       type: n.type,
       title: n.title,
       message: n.message,
