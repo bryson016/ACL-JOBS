@@ -360,4 +360,127 @@ router.get(['/me', '/me.php'], async (req, res) => {
   return sendSuccess(res, { user: data }, 'User information retrieved successfully');
 });
 
+/**
+ * GET /api/auth/admin_setup_status
+ *
+ * Public, read-only. Tells the login page whether the one-time initial
+ * administrator setup should be offered (i.e. no admin account exists yet).
+ */
+router.get(['/admin_setup_status', '/admin_setup_status.php'], async (req, res) => {
+  try {
+    const adminCount = await prisma.users.count({ where: { role: 'admin' } });
+    return sendSuccess(res, { needs_setup: adminCount === 0 }, 'Setup status retrieved');
+  } catch (err) {
+    console.error('admin setup status failed:', err.message);
+    return sendError(res, 'An error occurred while checking setup status.', 500);
+  }
+});
+
+/**
+ * POST /api/auth/admin_setup
+ *
+ * One-time initial administrator creation. The only guard is the invariant
+ * that no admin may already exist: the check + create runs inside a
+ * transaction guarded by a PostgreSQL advisory lock so two simultaneous
+ * requests cannot both create an initial admin, and once an admin exists
+ * this endpoint refuses to create another. No setup secret is required.
+ */
+router.post(['/admin_setup', '/admin_setup.php'], async (req, res) => {
+  const input = getInput(req);
+
+  // 1) Validate the new admin's details.
+  const errors = {};
+  if (!input.full_name) errors.full_name = 'Full name is required.';
+  if (!input.username) {
+    errors.username = 'Username is required.';
+  } else if (!isValidUsername(input.username)) {
+    errors.username =
+      'Username must be 3-50 characters (letters, numbers, underscores).';
+  }
+  if (!input.email) {
+    errors.email = 'Email is required.';
+  } else if (!isValidEmail(input.email)) {
+    errors.email = 'Please enter a valid email address.';
+  }
+  if (!input.password) {
+    errors.password = 'Password is required.';
+  } else if (!isValidPassword(input.password)) {
+    errors.password = 'Password must be at least 6 characters.';
+  }
+  if (input.password !== input.confirm_password) {
+    errors.confirm_password = 'Passwords do not match.';
+  }
+  if (Object.keys(errors).length > 0) {
+    return sendError(res, 'Validation failed.', 422, errors);
+  }
+
+  const email = String(input.email).toLowerCase().trim();
+  const passwordHash = await bcrypt.hash(String(input.password), 10);
+
+  try {
+    // 3) Atomic: serialize on an advisory lock, re-check no admin exists,
+    //    then create the admin + profile. Unique constraints on email and
+    //    username are a second line of defence against duplicates.
+    const result = await transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(741852963)`;
+      const adminCount = await tx.users.count({ where: { role: 'admin' } });
+      if (adminCount > 0) {
+        return { error: 'already_configured' };
+      }
+      const created = await tx.users.create({
+        data: {
+          username: input.username,
+          email,
+          password: passwordHash,
+          role: 'admin',
+          is_active: 1,
+        },
+      });
+      await tx.profiles.create({
+        data: {
+          user_id: created.id,
+          full_name: input.full_name,
+          username: input.username,
+          email,
+        },
+      });
+      return { user: created };
+    });
+
+    if (result.error === 'already_configured') {
+      return sendError(
+        res,
+        'Initial setup has already been completed. Please sign in.',
+        409
+      );
+    }
+
+    const created = result.user;
+    const token = generateToken(created.id, created.role);
+    await storeToken(created.id, token);
+
+    return sendSuccess(
+      res,
+      {
+        user: {
+          id: Number(created.id),
+          username: created.username,
+          email: created.email,
+          full_name: input.full_name,
+          role: created.role,
+        },
+        token,
+      },
+      'Administrator account created successfully',
+      201
+    );
+  } catch (err) {
+    if (err.code === 'P2002') {
+      return sendError(res, 'An account with these details already exists.', 409);
+    }
+    console.error('admin setup failed:', err.message);
+    return sendError(res, 'An error occurred while creating the administrator.', 500);
+  }
+});
+
 module.exports = router;

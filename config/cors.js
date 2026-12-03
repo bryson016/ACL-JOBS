@@ -9,6 +9,11 @@ const allowedOrigins = [
   'http://localhost',
   'http://localhost:3000',
   'http://localhost:8080',
+  // Vite dev / preview (Advenware Admin)
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
   'http://127.0.0.1',
   'http://127.0.0.1:3000',
   'http://127.0.0.1:8080',
@@ -21,6 +26,17 @@ const allowedOrigins = [
   'https://api.asljobs.com',
   'https://www.asljobs.com',
 ];
+
+// Additional allowed origins (e.g. the deployed Advenware Admin URL)
+// can be supplied via the ADMIN_ORIGINS env var as a comma-separated list.
+if (process.env.ADMIN_ORIGINS) {
+  for (const o of String(process.env.ADMIN_ORIGINS).split(',')) {
+    const trimmed = o.trim();
+    if (trimmed && !allowedOrigins.includes(trimmed)) {
+      allowedOrigins.push(trimmed);
+    }
+  }
+}
 
 function corsMiddleware(req, res, next) {
   const origin = req.headers.origin || '';

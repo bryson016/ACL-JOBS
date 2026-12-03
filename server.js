@@ -26,6 +26,7 @@ const interviewsRoutes = require('./routes/interviews');
 const notificationsRoutes = require('./routes/notifications');
 const dashboardRoutes = require('./routes/dashboard');
 const uploadsRoutes = require('./routes/uploads');
+const adminRoutes = require('./routes/admin');
 
 const app = express();
 
@@ -111,6 +112,7 @@ app.use('/api/interviews', interviewsRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/uploads', uploadsRoutes);
+app.use('/api/admin', adminRoutes);
 
 // 404 fallthrough
 app.use((req, res) => {

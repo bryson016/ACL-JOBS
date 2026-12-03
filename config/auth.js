@@ -104,9 +104,11 @@ function verifyTokenSignature(token) {
 }
 
 function getSecret() {
-  return (
-    process.env.JWT_SECRET || 'acl_jobs_secret_key_change_in_production_2024'
-  );
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET environment variable is required but not set');
+  }
+  return secret;
 }
 
 function sha256(str) {

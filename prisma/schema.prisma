@@ -41,6 +41,9 @@ model users {
   applications  applications[]
   notifications notifications[]
   interviews    interviews[]
+  
+  // New: admin-specific relations
+  admin_actions audit_logs[]
 
   @@index([role])
   @@index([is_active])
@@ -60,8 +63,8 @@ model companies {
   phone       String?
   address     String?
   logo        String?
-  industry    String?
-  size        String?
+   industry    String?
+   size        String?
   is_active   Int      @default(1)
   created_at  DateTime @default(now())
   updated_at  DateTime @default(now()) @updatedAt
@@ -221,6 +224,7 @@ model interviews {
 model notifications {
   id         Int      @id @default(autoincrement())
   user_id    Int
+  sender_id  Int       // NEW: ID of the admin/user who sent this notification
   type       String
   title      String
   message    String
@@ -230,6 +234,7 @@ model notifications {
   updated_at DateTime @default(now()) @updatedAt
 
   user users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user sender @relation(fields: [sender_id], references: [id], onDelete: SetNull, onUpdate: Cascade) // NEW: sender relation
 
   @@index([user_id])
   @@index([is_read])
@@ -255,4 +260,42 @@ model auth_tokens {
   @@index([user_id])
   @@index([expires_at])
   @@index([is_revoked])
+}
+
+// ============================================================
+// Audit logs (admin actions)
+//   Additive table introduced for Advenware Admin. Records
+//   administrative actions against the shared records. No existing
+//   model provides equivalent functionality.
+// ============================================================
+model audit_logs {
+  id         Int      @id @default(autoincrement())
+  admin_id   Int
+  action     String
+  entity     String?
+  entity_id  Int?
+  details    String?
+  ip         String?
+  created_at DateTime @default(now())
+
+  admin users @relation(fields: [admin_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([admin_id])
+  @@index([entity, entity_id])
+  @@index([created_at])
+}
+
+// ============================================================
+// Platform settings (admin-editable key/value)
+//   Additive singleton-style key/value store. No existing model
+//   provides equivalent functionality.
+// ============================================================
+model platform_settings {
+  id         Int      @id @default(autoincrement())
+  key        String   @unique
+  value      String
+  updated_by Int?
+  updated_at DateTime @default(now()) @updatedAt
+
+  updated_by_user users? @relation(fields: [updated_by], references: [id], onDelete: SetNull, onUpdate: Cascade)
 }
