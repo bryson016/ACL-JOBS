@@ -67,12 +67,8 @@ app.use(corsMiddleware);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Serve uploaded files statically so URLs returned by /api/uploads/upload
-// (e.g. /api/uploads/files/profile_photo/user_123_....jpg) resolve correctly.
-app.use(
-  '/api/uploads/files',
-  express.static(path.join(__dirname, 'uploads'), { fallthrough: true })
-);
+// NOTE: Uploaded files are now served by /api/uploads/files/* route in uploads.js
+// with HMAC signature verification. The express.static middleware has been removed.
 
 // --- Routes ----------------------------------------------------------------
 

@@ -23,6 +23,16 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Expo / React Native
+.expo/
+
+# Build output
+dist/
+
+# Prisma database files
+prisma/*.db
+prisma/*.db-journal
+
 # Uploads directory — keep the folder + .gitkeep, ignore content
 uploads/files/
 uploads/profile_photo/*

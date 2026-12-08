@@ -25,6 +25,7 @@ const {
   isValidEmail,
   isValidPassword,
   isValidUsername,
+  parseJsonField,
 } = require('../config/functions');
 const { requireRole } = require('../config/auth');
 const { prisma, transaction } = require('../config/database');
@@ -122,8 +123,8 @@ router.get('/users', async (req, res) => {
         where,
         include: {
           profile: true,
-          _count: { select: { applications: true } },
-          company: { select: { id: true } },
+          _count: { select: { applications: true, interviews: true, notifications: true } },
+          company: { select: { id: true, name: true } },
         },
         orderBy: { created_at: 'desc' },
         take: limit,
@@ -138,14 +139,31 @@ router.get('/users', async (req, res) => {
       full_name: u.profile?.full_name || null,
       phone: u.profile?.phone || null,
       location: u.profile?.location || null,
+      bio: u.profile?.bio || null,
+      skills: parseJsonField(u.profile?.skills) || [],
+      education: parseJsonField(u.profile?.education) || [],
+      experience: parseJsonField(u.profile?.experience) || [],
+      professional_title: u.profile?.professional_title || null,
+      years_of_experience: u.profile?.years_of_experience || null,
+      employment_type: u.profile?.employment_type || null,
+      work_preference: u.profile?.work_preference || null,
+      expected_salary: u.profile?.expected_salary || null,
+      career_objective: u.profile?.career_objective || null,
       profile_photo: u.profile?.profile_photo || null,
+      cv_url: u.profile?.cv_url || null,
+      profile_completion: Number(u.profile?.profile_completion || 0),
       role: u.role,
       role_label: roleToLabel(u.role),
       status: u.is_active ? 'Active' : 'Inactive',
       is_active: Boolean(u.is_active),
       applications: Number(u._count?.applications || 0),
+      saved_jobs: 0, // saved_jobs relation not available on users model
+      interviews: Number(u._count?.interviews || 0),
+      notifications: Number(u._count?.notifications || 0),
       has_company: Boolean(u.company),
+      company_name: u.company?.name || null,
       created_at: u.created_at,
+      updated_at: u.updated_at,
     }));
 
     return sendSuccess(
@@ -156,6 +174,185 @@ router.get('/users', async (req, res) => {
   } catch (err) {
     console.error('[admin] list users failed:', err.message);
     return sendError(res, 'An error occurred while retrieving users.', 500);
+  }
+});
+
+// ============================================================
+// User detail (full profile + related records)
+//   GET /api/admin/users/:id
+// ============================================================
+router.get('/users/:id', async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (userId <= 0) return sendError(res, 'A valid user ID is required.', 400);
+
+    const user = await prisma.users.findUnique({
+      where: { id: userId },
+      include: {
+        profile: true,
+        company: { select: { id: true, name: true, slug: true, industry: true, logo: true } },
+        applications: {
+          include: {
+            job: {
+              select: {
+                id: true,
+                title: true,
+                location: true,
+                employment_type: true,
+                salary: true,
+                company: { select: { name: true, logo: true } },
+              },
+            },
+          },
+          orderBy: { applied_at: 'desc' },
+        },
+        interviews: {
+          include: {
+            job: { select: { id: true, title: true, company: { select: { name: true } } } },
+            company: { select: { id: true, name: true, logo: true } },
+          },
+          orderBy: { scheduled_at: 'desc' },
+        },
+        notifications: {
+          include: {
+            sender: { select: { id: true, username: true, email: true, profile: { select: { full_name: true } } } },
+          },
+          orderBy: { created_at: 'desc' },
+          take: 50,
+        },
+        _count: {
+          select: {
+            applications: true,
+            interviews: true,
+            notifications: true,
+          },
+        },
+      },
+    });
+
+    if (!user) return sendError(res, 'User not found.', 404);
+
+    // Parse JSON fields from profile
+    const parseJson = (val) => {
+      if (!val) return [];
+      try {
+        return JSON.parse(val);
+      } catch {
+        return [];
+      }
+    };
+
+    const profile = user.profile ? {
+      full_name: user.profile.full_name,
+      username: user.profile.username,
+      email: user.profile.email,
+      phone: user.profile.phone,
+      location: user.profile.location,
+      bio: user.profile.bio,
+      skills: parseJson(user.profile.skills),
+      education: parseJson(user.profile.education),
+      experience: parseJson(user.profile.experience),
+      professional_title: user.profile.professional_title,
+      years_of_experience: user.profile.years_of_experience,
+      employment_type: user.profile.employment_type,
+      work_preference: user.profile.work_preference,
+      expected_salary: user.profile.expected_salary,
+      career_objective: user.profile.career_objective,
+      profile_photo: user.profile.profile_photo,
+      cv_url: user.profile.cv_url,
+      profile_completion: Number(user.profile.profile_completion || 0),
+      created_at: user.profile.created_at,
+      updated_at: user.profile.updated_at,
+    } : null;
+
+    const applications = user.applications.map((a) => ({
+      id: Number(a.id),
+      job_id: Number(a.job_id),
+      job_title: a.job?.title || null,
+      company_name: a.job?.company?.name || null,
+      company_logo: a.job?.company?.logo || null,
+      location: a.job?.location || null,
+      employment_type: a.job?.employment_type || null,
+      salary: a.job?.salary || null,
+      status: a.status,
+      cover_letter: a.cover_letter,
+      cv_url: a.cv_url,
+      applied_at: a.applied_at,
+      updated_at: a.updated_at,
+    }));
+
+    const interviews = user.interviews.map((i) => ({
+      id: Number(i.id),
+      application_id: Number(i.application_id),
+      job_id: Number(i.job_id),
+      job_title: i.job?.title || null,
+      company_id: Number(i.company_id),
+      company_name: i.company?.name || null,
+      company_logo: i.company?.logo || null,
+      title: i.title,
+      description: i.description,
+      scheduled_at: i.scheduled_at,
+      duration: Number(i.duration || 0),
+      location: i.location,
+      meeting_link: i.meeting_link,
+      status: i.status,
+      notes: i.notes,
+      created_at: i.created_at,
+      updated_at: i.updated_at,
+    }));
+
+    // saved_jobs relation not available on users model in current schema
+    const savedJobs = [];
+
+    const notifications = user.notifications.map((n) => ({
+      id: Number(n.id),
+      type: n.type,
+      title: n.title,
+      message: n.message,
+      data: n.data,
+      is_read: Boolean(n.is_read),
+      sender: n.sender ? {
+        id: Number(n.sender.id),
+        username: n.sender.username,
+        email: n.sender.email,
+        full_name: n.sender.profile?.full_name || null,
+      } : null,
+      created_at: n.created_at,
+      updated_at: n.updated_at,
+    }));
+
+    return sendSuccess(
+      res,
+      {
+        user: {
+          id: Number(user.id),
+          username: user.username,
+          email: user.email,
+          role: user.role,
+          role_label: roleToLabel(user.role),
+          status: user.is_active ? 'Active' : 'Inactive',
+          is_active: Boolean(user.is_active),
+          created_at: user.created_at,
+          updated_at: user.updated_at,
+        },
+        profile,
+        company: user.company,
+        applications,
+        interviews,
+        saved_jobs: savedJobs,
+        notifications,
+        counts: {
+          applications: Number(user._count?.applications || 0),
+          saved_jobs: 0, // saved_jobs relation not available on users model in current schema
+          interviews: Number(user._count?.interviews || 0),
+          notifications: Number(user._count?.notifications || 0),
+        },
+      },
+      'User detail retrieved successfully'
+    );
+  } catch (err) {
+    console.error('[admin] user detail failed:', err.message);
+    return sendError(res, 'An error occurred while retrieving user detail.', 500);
   }
 });
 
