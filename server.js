@@ -129,6 +129,33 @@ app.use((err, req, res, next) => {
 const PORT = parseInt(process.env.PORT || '5000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 
+/**
+ * Validate required environment secrets at startup.
+ * Fails fast if any required secret is missing, empty, or insecure.
+ * Does not expose secret values in error messages or logs.
+ */
+function validateSecrets() {
+  const jwtSecret = process.env.JWT_SECRET;
+  const uploadSigningSecret = process.env.UPLOAD_SIGNING_SECRET;
+
+  if (!jwtSecret || jwtSecret.trim() === '') {
+    throw new Error('JWT_SECRET environment variable is required but not set');
+  }
+  if (!uploadSigningSecret || uploadSigningSecret.trim() === '') {
+    throw new Error('UPLOAD_SIGNING_SECRET environment variable is required but not set');
+  }
+  if (jwtSecret === uploadSigningSecret) {
+    throw new Error('UPLOAD_SIGNING_SECRET must be different from JWT_SECRET (key separation required)');
+  }
+  // Minimum length check for security (64+ chars recommended for base64-encoded secrets)
+  if (jwtSecret.length < 32) {
+    throw new Error('JWT_SECRET must be at least 32 characters long');
+  }
+  if (uploadSigningSecret.length < 32) {
+    throw new Error('UPLOAD_SIGNING_SECRET must be at least 32 characters long');
+  }
+}
+
 // Safety net: prevent the process from crashing if an async route
 // somehow throws an unhandled error. Errors are logged and the server
 // keeps running so the frontend can show a friendly "try again" message.
@@ -141,6 +168,9 @@ process.on('uncaughtException', (err) => {
 });
 
 async function start() {
+  // Validate required secrets before starting the server
+  validateSecrets();
+
   const ok = await testConnection();
   if (!ok) {
     console.warn(
@@ -158,6 +188,15 @@ async function start() {
   });
 }
 
-start();
+// Start the server only when run directly (not when imported as a module).
+// Handle startup failures explicitly: log a safe message (no secret values)
+// and terminate with a non-zero exit code so orchestrators detect the failure.
+if (require.main === module) {
+  start().catch((err) => {
+    const msg = (err && err.message) || String(err);
+    console.error('Failed to start server:', msg);
+    process.exit(1);
+  });
+}
 
 module.exports = app;
